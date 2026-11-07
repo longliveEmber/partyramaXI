@@ -1,7 +1,7 @@
 --[[
 * PartyramaXI - native window visibility controller.
 *
-* Based on hideparty by atom0s (Ashita Development Team), GPL-3.0:
+* Hide windows inspired by: hideparty by atom0s (Ashita Development Team), GPL-3.0:
 *   https://github.com/AshitaXI/Ashita-v4beta/tree/main/addons/hideparty
 * The byte signatures, pointer offsets and the visibility flag offsets (+0x69 / +0x6A on the
 * window's parent menu object) are hideparty's. What changed: each window is controlled on its

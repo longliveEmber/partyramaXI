@@ -9,12 +9,13 @@ PartyramaXI replaces Final Fantasy XI's own party, alliance and target windows w
 - a custom **pointer**;
 - **RecastXI** spell and ability recast timers, built in.
 
-Every part can be switched on or off, and everything is set up in game.
+Every part can be switched on or off, and everything is set up in game. Its windows hide with the game's own
+interface (the hide-windows key) and during cutscenes.
 
-Version 1.0.8 · GNU GPL v3 or later (see `LICENSE`) · free to use, change and share.
+Version 1.0.9 · GNU GPL v3 or later (see `LICENSE`) · free to use, change and share.
 
-PartyramaXI is built on **hideparty** by atom0s (Ashita Development Team), the addon that hides the game's party
-windows. Its window hiding lives on in the Hideparty module. See [Credits](#credits) for everyone whose work is used.
+Hide windows inspired by: **hideparty** by atom0s (Ashita Development Team). See [Credits](#credits) for everyone
+whose work is used.
 
 ---
 
@@ -117,6 +118,8 @@ Information next to your target. Enemies, players and NPCs each have their own t
 - **Weaknesses and resistances:** elements, damage types and status effects. When the **MobDB** addon is installed, its
   numbers are used; otherwise the LandSandBoat data built into this addon is used.
 - **Monster info badges:** notorious monster, aggressive, links, how it detects you, and more.
+- **Readies bar:** when an enemy readies a TP move or starts casting, its name shows with a bar that fills until it
+  goes off (Target bar > Enemies > Readies; the docked card has its own switch).
 - **Players:** left of the name, a pearl in the linkshell color and the game's name icons: seeking a party, level
   sync, /anon, /away, bazaar, mentor, new adventurer, link dead and GM.
 - **Battle:** the bar can glide aside and fade parts out while you fight.
@@ -129,14 +132,14 @@ Information next to your target. Enemies, players and NPCs each have their own t
   target is (text parts can be justified left, centre or right).
 - **Hate list:** the docked card can list every monster fighting your party (name, distance, health), and a click on a
   row targets it. Your current target is on the card above, so it leaves the list until you target something else. Each part of it (name, name
-  icons, health bar, health %, distance, level, check, defense / evasion, weaknesses, monster info, effects) has its
+  icons, health bar, health %, distance, level, check, defense / evasion, weaknesses, monster info, readies bar, effects) has its
   own switch and position in Target bar > General > Docked card, apart from the bar over the target. **Same settings
   as party members** gives its effect icons the party list's size and place, off the card when the list's are. Otherwise,
   with **Effects** on (Target bar > General > Docked card), the effects on it show under the card, drawn like the party list's
   status icons (same countdown look, sort and pins). They wrap into more rows so every icon stays inside the card,
   with their own **Card icon size** and **Countdown on the card icons** switch.
 
-The target, and a monster under the sub-target cursor, is /checked for you automatically (three tries, 0.05 s apart), and those replies are kept out of your chat
+The target, and a monster under the sub-target cursor, is /checked for you automatically (up to four tries, at 0, 0.15, 0.3 and 1.5 s, stopping once it answers), and those replies are kept out of your chat
 log. The level and check fade in 0.2 s after you pick the target. A notorious monster
 or battlefield enemy that can't be gauged shows `??`.
 
@@ -297,16 +300,16 @@ drawn tile, so nothing breaks when a file is missing. Each folder has a README.t
 
 **PartyramaXI and RecastXI** by Banedon, GNU GPL v3 or later.
 
-**hideparty 1.1** by **atom0s**, Ashita Development Team (GPL v3). PartyramaXI started from hideparty, and its
-native window hiding (the Hideparty module, `pxiwin.lua`) is based on it. Thank you to atom0s and the Ashita team for
-Ashita itself.
+Hide windows inspired by: **hideparty 1.1** by **atom0s**, Ashita Development Team (GPL v3). The window signatures
+and offsets in `pxiwin.lua` come from it. Thank you to atom0s and the Ashita team for Ashita itself.
 
 PartyramaXI also uses the following work:
 - **Windower Resources** (Windower Team, BSD license, see `THIRD_PARTY_Windower_Resources_LICENSE.txt`): spell and
   status names and durations (`pxifxdata.lua`).
 - **Debuffed** by Xathe (Windower): the approach for tracking effects on the target.
 - **LandSandBoat** (github.com/LandSandBoat/server, GPL v3): spell effects for spells Windower lists no status for
-  (`pxifxlsb.lua`), and monster levels, weaknesses and info (`pximobdata.lua`).
+  (`pxifxlsb.lua`), monster levels, weaknesses and info (`pximobdata.lua`), and how long monster moves are readied
+  (`pxireadydata.lua`).
 - **MobDB** by ThornyFFXI: when the MobDB addon is installed, its data files are read for weaknesses. MobDB itself is
   not included.
 - **XIUI** (Velyn): the signatures used to detect events and a hidden interface.

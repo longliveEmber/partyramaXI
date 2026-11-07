@@ -689,6 +689,7 @@ local function buff_order(B, r, now)
     return n
 end
 
+local EXPIRED_HOLD = 5
 local function fmt_left(t, plus)
     local c = plus and BF.flp or BF.fl
     local key, n, unit
@@ -752,7 +753,13 @@ local function buff_icons(dl, B, r, x, y, w, ar, up)
         -- time left, and the full length for the ring / bar: from the spell when known, else the time left when first
         -- seen (or when it was renewed)
         local ex = (B.timers and not ghost) and Buffs.exp(r, id) or nil
+        -- 1.0.9: the last end time seen stays with the icon: the game's own timer, or the spell we saw land, can be dropped
+        -- at 0 while the effect is still on (the server removes it a moment later)
+        if ex ~= nil then st.lexp = ex elseif B.timers and not ghost and st.lexp ~= nil and st.lexp <= now then ex = st.lexp end
         local left = (ex and ex > now) and (ex - now) or nil
+        -- 1.0.9: run out but not yet removed by the server: it stays at 0 (in the warning color) instead of showing how
+        -- long it has been on; after EXPIRED_HOLD s (the end we knew was wrong) it counts up again
+        local expired = ex ~= nil and left == nil and now - ex < EXPIRED_HOLD
         local full = nil
         if left then
             if st.dexp == nil or ex > st.dexp + 1.5 then st.ddur = math.max(1, left) end
@@ -760,7 +767,7 @@ local function buff_icons(dl, B, r, x, y, w, ar, up)
             full = Buffs.dur(r, id) or st.ddur
             if left > full then full = left; st.ddur = left end
         else st.dexp = nil end
-        local warn = left ~= nil and left <= warn_at
+        local warn = (left ~= nil and left <= warn_at) or expired
         if not ghost then st.warn = warn end
         if warn and wflash then ia = ia * ((1 + wmin) / 2 + (1 - wmin) / 2 * math.cos(now * 6.2831853 * wspeed)) end
         local ic = Fx.find_icon and Fx.find_icon(id) or nil
@@ -824,6 +831,8 @@ local function buff_icons(dl, B, r, x, y, w, ar, up)
             if left then
                 col = warn and (B.warn_color or BF.red) or B.timer_color or BF.white
                 str = fmt_left(left)
+            elseif expired then
+                str, col = fmt_left(0), B.warn_color or BF.red
             elseif B.timer_unknown ~= 'none' then            -- duration unknown: how long it has been on (counting up)
                 str, col = fmt_left(now - Buffs.t0(r, id, now), true), BF.dim
             end

@@ -4,7 +4,7 @@
 
 **A party list, target bar and recast timers for Final Fantasy XI on Ashita v4.**
 
-By **Banedon**. Based on **hideparty** by atom0s (Ashita Development Team), the addon that hides the game's party windows.
+By **Banedon**. Hide windows inspired by: **hideparty** by atom0s (Ashita Development Team).
 
 PartyramaXI hides the game's party, alliance and target windows and draws its own: a themed party list with status timers you can pin, health bars over your party in battle, a target bar with level, check, weaknesses and effect timers that docks above the list when the target is off screen, and **RecastXI** spell and ability timers built in. Every part can be switched on or off, and everything is set up in game.
 
@@ -101,6 +101,7 @@ The target bar sits next to your target. Enemies, players and NPCs each have the
 - **Effect icons** on the target, with countdown rings or bars.
 - **Weaknesses and resistances:** elements, damage types and status effects. A green mark pointing down means it takes more, a red mark pointing up means it resists. With the **MobDB** addon installed its numbers are used; otherwise the LandSandBoat data built into PartyramaXI is used. Marks can also show as percentages.
 - **Monster info badges:** notorious monster, aggressive, links, how it detects you (sight, sound, scent, magic, low HP, true sight) and more. With MobDB installed, hover over them for the whole card: family, job, respawn, drops, steal and spells.
+- **Readies bar:** when an enemy readies a TP move or starts casting, its name shows with a bar that fills until it goes off, then stays a moment so you can read it. The docked card has its own switch.
 - **Players:** left of the name, the game's name icons (seeking a party, level sync, /anon, /away, bazaar, mentor, new adventurer, link dead, GM) and a pearl in their linkshell color.
 - **In battle** the bar can glide aside and fade parts out, so it doesn't sit on the fight.
 - **Sub-target:** while you pick a sub-target, its card slides up or down off your target's card instead of overlapping it, with a gap you set.
@@ -164,6 +165,7 @@ Shortcuts: right-click a row in the recast window for **Pin (show first)**, **Un
 
 `/pxi config` opens it.
 
+- **Hides with the game:** the party list, RecastXI and the docked card hide when you hide the game's windows and during cutscenes (switch in Hideparty).
 - **Module sidebar:** Hideparty, Pointer, Party List, Target Bar and RecastXI. A dot shows whether each one is on. The search box finds any setting by its name or help text, in every module.
 - **Description box:** what the module does, its **Enabled** button and its **Test** button.
 - **Gold ★ key settings:** the settings that matter most, with buttons that jump straight to them.
@@ -208,7 +210,7 @@ The full guide, with every command and every folder, is in [partyramaxi/README.m
 
 **PartyramaXI and RecastXI** by Banedon.
 
-- **hideparty** by atom0s, Ashita Development Team: PartyramaXI started from hideparty, and its window hiding is based on it. Thank you to atom0s and the Ashita team for Ashita itself.
+- Hide windows inspired by: **hideparty** by atom0s, Ashita Development Team. The window signatures and offsets in `pxiwin.lua` come from it. Thank you to atom0s and the Ashita team for Ashita itself.
 - **Windower Resources** (Windower Team, BSD license): spell and status names and durations.
 - **Debuffed** by Xathe: the approach for tracking effects on the target.
 - **LandSandBoat** (GPL v3): spell effects, monster levels, weaknesses and info.

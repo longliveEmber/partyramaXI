@@ -21,7 +21,7 @@
 
 --[[
 * PartyramaXI by Banedon, (c) 2026, licensed under the GNU GPL v3 or later.
-* Based on hideparty 1.1 by atom0s (Ashita Development Team, GPL v3), whose native window hiding it keeps and extends:
+* Hide windows inspired by: hideparty 1.1 by atom0s (Ashita Development Team, GPL v3).
 *  - each native window (party, alliance 2, alliance 3, target, cast info) can be hidden on its own;
 *  - its own pointer, party / alliance list, target bar and recast timers (RecastXI, by Banedon, built in);
 *  - in-game settings window; settings saved per character;
@@ -30,8 +30,8 @@
 --]]
 
 addon.name      = 'partyramaxi';
-addon.author    = 'Banedon (based on hideparty by atom0s)';
-addon.version   = '1.0.8';
+addon.author    = 'Banedon (hide windows inspired by hideparty by atom0s)';
+addon.version   = '1.0.9';
 addon.desc      = 'Party and alliance list, target bar, pointer and recast timers that replace the game\'s own windows.';
 addon.link      = 'https://ashitaxi.com/';
 
@@ -61,6 +61,7 @@ local Buffs    = require('pxibuffs')
 local Input    = require('pxiinput')
 local PTheme   = require('pxilisttheme')
 local Rx       = require('pxirecast')       -- the Recasts module (RecastXI)
+local ReadyData = require('pxireadydata')  -- 1.0.9: how long monster moves are readied (LandSandBoat)
 
 local hpp = {
     s = nil,
@@ -627,7 +628,8 @@ function hpp.fade_in_mul(which, now)
     return math.max(0, math.min(1, (now - s.t) / d))
 end
 
-hpp.DOCK_PARTS = { 'name', 'bar', 'pct', 'dist', 'level', 'check', 'defev', 'weak', 'mob' }
+hpp.DOCK_PARTS = { 'name', 'bar', 'pct', 'dist', 'level', 'check', 'defev', 'weak', 'mob', 'ready' }
+local READY_DOCK_POS = { dx = 0, dy = -26 }   -- 1.0.9: the docked readies bar starts under the health bar
 hpp.DOCK_ALIGN = { name = 'center', dist = 'left', level = 'right', check = 'center', defev = 'center' }   -- 1.0.6: usual justify
 -- 1.0.5: the check's results always fade in CHECK_SHOW s after the target was picked (or when the reply
 -- came, if later), over CHECK_FADE s. Fixed, no setting.
@@ -1069,6 +1071,74 @@ local function fade_alpha(el)
     if not el.fade or fade.prog <= 0 then return 1 end
     return 1 - fade.prog * (1 - (tonumber(el.fade_alpha) or 0.2))
 end
+-- 1.0.9: the readies bar: what a monster is readying (a TP move, "X readies Y") or casting ("X starts
+-- casting Y"), from packet 0x0028: category 7 / 8 with 24931 = start, 28787 = interrupted (the low 16 bits of the
+-- header param, see pxilistdata.lua); the first target's action param is the move (mob skill id) or spell. It ends at
+-- the move (category 11), the spell (4) or a weapon skill (3). READY[server id] = { text, kind = 'tp' | 'cast',
+-- t0, dur, done (when it ended), fail }.
+local READY = {}
+hpp.READY = READY
+local READY_START, READY_INTERRUPT = 24931, 28787
+-- 1.0.9: once it goes off (or is interrupted) it stays READY_HOLD s so it can be read, then fades over READY_FADE s
+local READY_HOLD, READY_FADE, READY_KEEP = 2.5, 0.45, 8      -- READY_KEEP: dropped this long past its time with no end seen
+local MOVE_NAME = {}
+function hpp.move_name(id)
+    local v = MOVE_NAME[id]
+    if v ~= nil then return v end
+    if id <= 256 then v = PData.ws_name(id)            -- a weapon skill (some monsters use them)
+    else
+        local ok, r = pcall(function ()
+            local rm = AshitaCore:GetResourceManager()
+            local x = rm:GetString('monsters.abilities', id - 256, 2)
+            if type(x) ~= 'string' or x == '' then x = rm:GetString('monsters.abilities', id - 256) end
+            return x
+        end)
+        v = (ok and type(r) == 'string' and r ~= '') and r or 'TP move'
+    end
+    MOVE_NAME[id] = v
+    return v
+end
+function hpp.read_ready(bits, d, now)
+    local cat = bits(d, 0, 82, 4)
+    if cat ~= 7 and cat ~= 8 and cat ~= 11 and cat ~= 4 and cat ~= 3 then return end
+    local actor = bits(d, 0, 40, 32)
+    local idx = actor % 4096
+    local ent = get_entity()
+    if ent == nil or (ent:GetServerId(idx) or 0) ~= actor or band(ent:GetSpawnFlags(idx) or 0, 0x10) == 0 then return end
+    local r = READY[actor]
+    if cat == 7 or cat == 8 then
+        local hdr = bits(d, 0, 86, 16)
+        if hdr == READY_START then
+            local first = bits(d, 0, 72, 6) > 0 and bits(d, 0, 213, 17) or 0
+            if cat == 7 then
+                local ms = first > 256 and (ReadyData.prep[first] or ReadyData.DEFAULT) or 1000
+                READY[actor] = { text = hpp.move_name(first), kind = 'tp', t0 = now, dur = ms / 1000 }
+            else
+                READY[actor] = { text = PData.spell_name(first), kind = 'cast', t0 = now, dur = PData.cast_seconds(first) }
+            end
+        elseif hdr == READY_INTERRUPT and r ~= nil and r.done == nil then
+            r.done, r.fail = now, true
+        end
+    elseif r ~= nil and r.done == nil then
+        r.done = now
+    end
+end
+-- The bar's state for a monster (server id), or nil: frac 0..1 (how far it is), a = its opacity (fading once ended).
+local READY_OUT = {}
+function hpp.ready_state(sid, now, casts)
+    local r = READY[sid]
+    if r == nil then return nil end
+    if r.done ~= nil then
+        if now - r.done >= READY_HOLD + READY_FADE then READY[sid] = nil; return nil end
+    elseif now - r.t0 > r.dur + READY_KEEP then READY[sid] = nil; return nil end
+    if r.kind == 'cast' and casts == false then return nil end
+    local o = READY_OUT
+    o.text, o.kind, o.fail = r.fail and 'Interrupted' or r.text, r.kind, r.fail == true
+    o.frac = (r.done ~= nil and not r.fail) and 1 or (r.dur > 0 and math.min(1, (now - r.t0) / r.dur) or 1)
+    o.a = r.done ~= nil and math.max(0, math.min(1, 1 - (now - r.done - READY_HOLD) / READY_FADE)) or 1
+    return o
+end
+
 local info_d = { name = '', hp = 0, level = nil, check = nil, check_color = nil, idx = nil, now = nil }
 
 -- A target that dies fades out over this long instead of vanishing.
@@ -1419,6 +1489,7 @@ local function draw_target(e, I, dl, idx, which, as_main, now, mode)
         if mode == 'float' or not (as_main and I.dock ~= false) then return end
         dock_place(hpp.pos); docked = true
     end
+    if docked and hpp.ui_off then return end      -- 1.0.9: the docked card hides with the game's interface
     if which == 'sub' and not K.abs then sub_apart(I, idx, now) end
     if as_main and mode ~= 'float' then
         -- fades in at its new place each time it docks or undocks (and for a new target)
@@ -1442,6 +1513,7 @@ local function draw_target(e, I, dl, idx, which, as_main, now, mode)
         LY.name, LY.dist, LY.bar = I.dock_name ~= false, I.dock_dist ~= false, I.dock_bar ~= false
         LY.level, LY.check, LY.defev = I.dock_level == true, I.dock_check == true, I.dock_defev == true
         LY.weak, LY.mob = I.dock_weak == true, I.dock_mob == true
+        LY.ready = I.dock_ready == true
         info_d.lay = LY
     else
         info_d.lay = nil
@@ -1518,6 +1590,12 @@ local function draw_target(e, I, dl, idx, which, as_main, now, mode)
         info_d.weak_k, info_d.weak_l = K, weak_list
         info_d.weak_alpha = as_main and MAIN.weak * dm or dm
         info_d.weak_draw = info_d.weak_n > 0 and draw_weak_layer or nil
+    end
+    -- 1.0.9: the readies bar (enemies; the docked card has its own switch)
+    info_d.ready = nil
+    if info_d.mob and I.ready and ((docked and I.dock_ready == true) or (not docked and I.ready.show == true)) then
+        info_d.ready = hpp.ready_state(e:GetServerId(idx) or 0, now, I.ready.casts)
+        info_d.a_ready = dm
     end
     info_d.mob_n, info_d.mob_draw = 0, nil
     if rec ~= nil and ((docked and I.dock_mob == true) or (not docked and I.mob.show)) then
@@ -1725,20 +1803,36 @@ Info.now = function () return hpp.clock() end
 -- targeting the monster again after that starts a new round. Never two sends closer than CHECK_GAP s.
 -- 2.13.2: the timing: 0.1, 0.2, 0.3, 1, 3, 8 s. The replies to these checks are kept out of the chat log.
 -- 1.0.5: sent at once, then after 0.05 and 0.05 s, then no more (3 sends in all).
-hpp.CHECK_WAIT, hpp.CHECK_GAP = { 0.05, 0.05 }, 0.05
+-- 1.0.9: sent at 0, 0.15, 0.3 and 1.5 s (4 sends in all), each only while no reply has come.
+hpp.CHECK_WAIT, hpp.CHECK_GAP = { 0.15, 0.15, 1.2 }, 0.05
 hpp.CHECK_TRIES = #hpp.CHECK_WAIT + 1
 local function check_dbg(fmt, ...) if hpp.check_dbg then msg(('Check debug: ' .. fmt):format(...)) end end
 -- One automatic /check for idx when it is due (no reply yet, tries left, waits kept). sel = the selection counter
 -- (a new round after the tries ran out once you pick it again); how = 'main' (/check <t>) or 'sub' (the check packet).
+-- 1.0.9: with Check debug on, the reason a monster gets no /check is logged once per target pick (CHECK_SKIP[idx]).
+local CHECK_SKIP = {}
+local function check_skip(idx, sel, why, ...)
+    if not hpp.check_dbg then return end
+    local key = sel .. ':' .. why
+    if CHECK_SKIP[idx] == key then return end
+    CHECK_SKIP[idx] = key
+    msg(('Check debug: no /check for index %d: ' .. why):format(idx, ...))
+end
+hpp.check_skip = check_skip
 local function check_one(idx, now, sel, selkey, how)
     local e = get_entity()
-    if e == nil or not is_monster(idx) or (e:GetHPPercent(idx) or 0) <= 0 then return end
+    if e == nil then return end
+    if not is_monster(idx) then return end                     -- players, NPCs: never checked (no debug line)
+    if (e:GetHPPercent(idx) or 0) <= 0 then return check_skip(idx, sel, 'its HP reads 0%%') end
     local name = e:GetName(idx)
-    if type(name) ~= 'string' or name == '' then return end
+    if type(name) ~= 'string' or name == '' then return check_skip(idx, sel, 'no name yet') end
     local sid = e:GetServerId(idx) or 0
-    if sid == 0 then return end                                -- not spawned in yet: the server would not find it
+    if sid == 0 then return check_skip(idx, sel, 'no server id yet') end   -- not spawned in yet: the server would not find it
     local c = Info.get(idx, name)
-    if c ~= nil and (c.diff ~= nil or c.level ~= nil or c.eva ~= nil) then return end
+    if c ~= nil and (c.diff ~= nil or c.level ~= nil or c.eva ~= nil) then
+        return check_skip(idx, sel, '%s already known (level %s, %s, %.0f s ago)', name, tostring(c.level),
+            c.diff and Info.DIFF[c.diff] and Info.DIFF[c.diff].full or 'no difficulty', now - (c.at or now))
+    end
     local t = Info.tried[sid]
     if type(t) ~= 'table' or now - t.t > Info.KEEP then t = { t = -100, n = 0 }; Info.tried[sid] = t end
     -- a new round when you target it again after the tries ran out (it is a new choice of yours, not a loop)
@@ -1746,9 +1840,10 @@ local function check_one(idx, now, sel, selkey, how)
         if t.n >= hpp.CHECK_TRIES then t.n = 0 end
         t[selkey] = sel
     end
-    if t.n >= hpp.CHECK_TRIES then return end
+    if t.n >= hpp.CHECK_TRIES then return check_skip(idx, sel, '%s: all %d tries sent, no reply (pick it again to retry)', name, hpp.CHECK_TRIES) end
     if t.n > 0 and now - t.t < (hpp.CHECK_WAIT[t.n] or 8) - 1e-6 then return end
     if now - (hpp.check_at or -100) < hpp.CHECK_GAP - 1e-6 then return end
+    if t.n == 0 then t.t0 = now end                            -- the round's first send (for the debug reply line)
     t.t, t.n, hpp.check_at = now, t.n + 1, now
     hpp.check_last = idx
     check_dbg('sending /check to %s (index %d, %s), try %d of %d', name, idx, how, t.n, hpp.CHECK_TRIES)
@@ -1765,12 +1860,34 @@ local function check_one(idx, now, sel, selkey, how)
 end
 hpp.check_one = check_one
 
+-- 1.0.9: a check's difficulty is measured against your level, so every check is forgotten when your main
+-- job or its level changes (level up / down, job change, level sync): the current target is checked again at once.
+-- Read from your party slot (the level the game uses now, synced or not); 0 while it is not loaded yet is ignored.
+function hpp.check_level_watch()
+    local p = get_party()
+    if p == nil then return end
+    local job, lv = p:GetMemberMainJob(0) or 0, p:GetMemberMainJobLevel(0) or 0
+    if job == 0 or lv == 0 then return end
+    local key = job * 1000 + lv
+    local was = Info.my_level
+    Info.my_level = key
+    if was == nil or was == key then return end
+    Info.checks, Info.tried = {}, {}
+    for k in pairs(CHECK_SKIP) do CHECK_SKIP[k] = nil end
+    hpp.check_at = nil
+    check_dbg('your job or level changed (level %d): every check is cleared and sent again', lv)
+end
+
 function hpp.auto_check(now)
     local I = hpp.s.info
+    hpp.check_level_watch()
     if hpp.st.main ~= hpp.ac_main then hpp.ac_main = hpp.st.main; hpp.target_sel = (hpp.target_sel or 0) + 1 end
     if hpp.st.sub ~= hpp.ac_sub then hpp.ac_sub = hpp.st.sub; hpp.sub_sel = (hpp.sub_sel or 0) + 1 end
     if not (I.enabled and I.auto_check) then return end
-    if hpp.ui_hidden or hpp.in_event then return end          -- the server ignores /check during events
+    if hpp.ui_hidden or hpp.in_event then                     -- the server ignores /check during events
+        if hpp.st.main ~= 0 then check_skip(hpp.st.main, hpp.target_sel, hpp.in_event and 'in an event (cutscene / talking)' or 'the game interface is hidden') end
+        return
+    end
     if hpp.st.main ~= 0 then check_one(hpp.st.main, now, hpp.target_sel, 'sel', 'main') end
     -- 1.0.6: the sub-target cursor's monster too (its card shows the check like the main one)
     local sub = hpp.st.sub or 0
@@ -1914,6 +2031,16 @@ function hpp.draw_sample(dl, kind, px, py, now)
         d.weak_l, d.weak_alpha = weak_sample, 1
         d.weak_draw = d.weak_n > 0 and draw_weak_layer or nil
     end
+    -- 1.0.9: a sample move readied in a loop (6 s: 2.5 s readying, then it goes off, stays 2.5 s and fades)
+    d.ready = nil
+    if mob and I.ready and I.ready.show then
+        local t = now % 6
+        local S = hpp.READY_SAMPLE or {}
+        hpp.READY_SAMPLE = S
+        S.text, S.kind, S.fail = 'Sample Move', 'tp', false
+        S.frac, S.a = math.min(1, t / 2.5), t < 5 and 1 or math.max(0, 1 - (t - 5) / 0.45)
+        d.ready, d.a_ready = t < 5.45 and S or nil, 1
+    end
     d.mob_n, d.mob_draw = 0, nil
     if mob and I.mob.show then
         d.mob_n = Mob.build(hpp.MOB_SAMPLE, I.mob, mob_sample)
@@ -1921,7 +2048,7 @@ function hpp.draw_sample(dl, kind, px, py, now)
     end
     Info.draw(dl, I, px, py, d, push_font_size)
     d.fx_draw, d.weak_draw, d.mob_draw, d.mob_rec, d.off = nil, nil, nil, nil, nil
-    d.px, d.py = nil, nil
+    d.px, d.py, d.ready = nil, nil, nil
 end
 
 -- 2.9.0: while the settings window is open, each kind with "Fixed spot on the screen" on shows a sample there with a
@@ -2106,6 +2233,8 @@ for _, k in ipairs({ 'mob', 'pc', 'npc' }) do
     end
 end
 RANGES['info.dock_hate_max'] = { 1, 20, true }   -- 1.0.7
+RANGES['info.ready.width'] = { 30, 400, true }; RANGES['info.ready.height'] = { 2, 20, true }; RANGES['info.ready.scale'] = { 0.5, 3 }   -- 1.0.9
+RANGES['info.ready.dx'] = { -4000, 4000, true }; RANGES['info.ready.dy'] = { -4000, 4000, true }
 -- 1.0.5: the docked card's own place for each part
 for _, k in ipairs(hpp.DOCK_PARTS) do
     RANGES['info.dock_pos.' .. k .. '.dx'] = { -4000, 4000, true }; RANGES['info.dock_pos.' .. k .. '.dy'] = { -4000, 4000, true }
@@ -2391,7 +2520,7 @@ function hpp.sanitize(s)
     if type(I.dock_pos) ~= 'table' then I.dock_pos = {} end
     local DP = I.dock_pos
     for _, k in ipairs(hpp.DOCK_PARTS) do
-        local src = (k == 'pct') and { dx = I.bar.pct_dx, dy = I.bar.pct_dy } or I[k]
+        local src = (k == 'pct') and { dx = I.bar.pct_dx, dy = I.bar.pct_dy } or (k == 'ready' and READY_DOCK_POS) or I[k]   -- 1.0.9: readies under the bar
         if type(DP[k]) ~= 'table' then DP[k] = {} end
         if DP.init ~= true or tonumber(DP[k].dx) == nil then DP[k].dx = tonumber(src and src.dx) or 0 end
         if DP.init ~= true or tonumber(DP[k].dy) == nil then DP[k].dy = tonumber(src and src.dy) or 0 end
@@ -2550,6 +2679,10 @@ function hpp.frame()
     end
 
     local preview = now < hpp.preview_until or hpp.preview_hold == true
+    -- 1.0.9: the game's interface hidden (its hide-windows key) or a cutscene: the party list, RecastXI and the
+    -- docked card hide with it (the target bar and pointer have their own switches). The settings window stays.
+    local ui_off = hpp.s.hide_with_ui ~= false and (hpp.ui_hidden or hpp.in_event) and not preview
+    hpp.ui_off = ui_off
     if not hpp.zoning and now >= hpp.zone_ready_at then
         if hpp.rescale then hpp.rescale = false; guard('ui scale', refresh_scale) end
         guard('target', hpp.targets.resolve, hpp.targets, hpp.st)
@@ -2564,7 +2697,7 @@ function hpp.frame()
         Fonts.unwind()      -- a draw error must not leave a font pushed
         if ui and ui.style_remove then pcall(ui.style_remove) end   -- 1.0.1: nor the settings window's widget styling
         PList.box_ok = false
-        if hpp.s.list.enabled or preview or hpp.list_test then
+        if (hpp.s.list.enabled or preview or hpp.list_test) and not ui_off then
             guard('party list', hpp.draw_list, now, hpp.list_test == true or (preview and PData.count_real() < 2), hpp.list_test_anim == true)
             guard('effect icons', Buffs.after, now)
         end
@@ -2595,7 +2728,7 @@ function hpp.frame()
         local S = DOCK.slide
         S.from, S.to, S.cur = 0, 0, 0
     end
-    if not hpp.rx_broken then
+    if not hpp.rx_broken and not ui_off then
         local ok, e = pcall(Rx.present)
         if not ok then
             pcall(Rx.recover)
@@ -2665,6 +2798,9 @@ function hpp.info()
         parts[#parts + 1] = ('%s: %s'):format(n, state)
     end
     msg('Windows - ' .. table.concat(parts, ', ') .. (hpp.s.enabled and '' or ' (hiding is off)'))
+    -- 1.0.9: what the game's interface state reads (the probes come from XIUI's signatures)
+    msg(('Game interface: %s%s; cutscene / event: %s%s'):format(hpp.ui_hidden and 'hidden' or 'shown', P_UIHIDE ~= 0 and '' or ' (probe not found)',
+        hpp.in_event and 'yes' or 'no', P_EVENT ~= 0 and '' or ' (probe not found)'))
     if #w.errors > 0 then err('Not found: ' .. table.concat(w.errors, '; ')) end
     local st = hpp.st
     msg(('Target %d, sub-target %d%s; party cursor slot %s'):format(st.main, st.sub,
@@ -3032,6 +3168,7 @@ ashita.events.register('packet_in', 'partyramaxi_packet_in', function (e)
         hpp.up_learned = false
         local keep = hpp.timers and select(2, pcall(hpp.timers.snapshot, Fx, Buffs, PData, hpp.clock())) or nil   -- party timers survive the zone
         Fx.reset(); PData.reset(); Info.checks, Info.tried, Info.trail = {}, {}, {}
+        for k in pairs(READY) do READY[k] = nil end
         if type(keep) == 'table' then pcall(hpp.timers.restore, keep, Fx, Buffs, hpp.clock()) end
         for k in pairs(ANCH) do ANCH[k] = nil end
         hpp.alive, hpp.dying, hpp.prev_main, hpp.ghost, hpp.focus = {}, {}, 0, 0, 0      -- entity indexes mean something else in the next zone
@@ -3068,7 +3205,8 @@ local function read_check(e)
         local sid = get_entity():GetServerId(tidx) or 0
         local t = Info.tried[sid]
         msg(('Check debug: reply for %s: level %s, %s%s'):format(tostring(name), tostring(level), diff and Info.DIFF[diff].full or 'no difficulty',
-            type(t) == 'table' and (' (after try ' .. t.n .. ')') or ' (your own /check)'))
+            type(t) == 'table' and (' (after try %d, %d ms after the first send)'):format(t.n, math.floor((now - (t.t0 or now)) * 1000 + 0.5))
+                or ' (your own /check)'))
     end
 end
 
@@ -3169,6 +3307,9 @@ ashita.events.register('packet_in', 'partyramaxi_packets', function (e)
     if id == 0x0028 and hpp.s and hpp.s.info.dock_hate == true then pcall(note_hate, e) end
     if id == 0x0028 and hpp.s and hpp.s.info.enabled then pcall(track_focus, e) end
     if id == 0x0028 and hpp.s and hpp.s.list.over.enabled then pcall(note_mob_target, e) end
+    if id == 0x0028 and hpp.s and hpp.s.info.enabled and (hpp.s.info.ready.show or hpp.s.info.dock_ready) then
+        pcall(hpp.read_ready, ashita.bits.unpack_be, e.data_raw, hpp.clock())
+    end
     local s = hpp.s
     if not s or not (s.info.enabled or (s.list and s.list.enabled)) then return end
     local tfx = s.info.fx.enabled or (s.list and s.list.enabled and s.list.buffs and s.list.buffs.timers)

@@ -12,6 +12,7 @@ local D = T{
     },
     alias_hideparty = false,        -- also answer /hideparty (leave off if the original is loaded)
     layout_w = 0, layout_h = 0,     -- 2.13.3: the screen the window positions were made on (pxibase: 3840 x 2160)
+    hide_with_ui = true,            -- 1.0.9: the party list, RecastXI and the docked card hide when the game's interface is hidden or in cutscenes
     catch_first = true,             -- hide a new target window during the game's drawing on its first frame (see pxiwin catch_target)
 
     arrow = T{
@@ -72,6 +73,7 @@ local D = T{
         -- 1.0.5: the docked card's own switch for each part (2.12.3's "only name, health and distance" as defaults)
         dock_name = true, dock_badges = true, dock_bar = true, dock_pct = true, dock_dist = true,
         dock_level = false, dock_check = false, dock_defev = false, dock_weak = false, dock_mob = false,
+        dock_ready = false,         -- 1.0.9: the readies bar on the docked card
         dock_hate = false,          -- 1.0.7: the party's hate list (monsters fighting the party) on the docked card; click to target
         dock_hate_max = 8,          -- ...rows at most
         dock_fx_list = false,       -- 1.0.5: the docked card's effects use the party list's own settings and place (off the card)
@@ -79,7 +81,7 @@ local D = T{
         -- 1.0.6: align = the text parts' justify on the docked card
         dock_pos = T{ init = false, name = T{ dx = 0, dy = 0, align = 'center' }, bar = T{ dx = 0, dy = 0 }, pct = T{ dx = 0, dy = 0 },
                       dist = T{ dx = 0, dy = 0, align = 'left' }, level = T{ dx = 0, dy = 0, align = 'right' }, check = T{ dx = 0, dy = 0, align = 'center' },
-                      defev = T{ dx = 0, dy = 0, align = 'center' }, weak = T{ dx = 0, dy = 0 }, mob = T{ dx = 0, dy = 0 } },
+                      defev = T{ dx = 0, dy = 0, align = 'center' }, weak = T{ dx = 0, dy = 0 }, mob = T{ dx = 0, dy = 0 }, ready = T{ dx = 0, dy = -26 } },   -- 1.0.9: under the health bar
         dock_fx = true,             -- 1.0.0: effects on the docked card, drawn like the party list's status icons
         dock_fx_size = 32,          -- 1.0.2: ...at their own size (px), wrapped to stay inside the card
         dock_fx_timers = true,      -- 1.0.2: ...with their own countdown switch (the countdown's look follows the party list)
@@ -101,6 +103,10 @@ local D = T{
         outline   = false,          -- thin dark outline around the letters
         outline_w = 1, outline_color = T{ 0.00, 0.00, 0.00, 0.95 },   -- its thickness (1-3 px) and color
         hide_in_events = true,
+        -- 1.0.9: the readies bar: what the monster is readying (TP move) or casting, with a bar that fills
+        -- until it goes off; dx / dy = the middle of the bar, from the pointer tip
+        ready = T{ z = 10, show = false, casts = true, width = 110, height = 5, scale = 0.85,
+                   color = T{ 1.00, 0.62, 0.25, 1.00 }, cast_color = T{ 0.45, 0.72, 1.00, 1.00 }, dx = 0, dy = 2 },
         name  = T{ z = 2, show = true, color = T{ 1.00, 1.00, 1.00, 1.00 }, scale = 1.0, fade = false, fade_alpha = 0.2, dx = 0, dy = -66 },
         bar   = T{ z = 1, show = true, width = 100, height = 9,
                    fill = T{ 0.86, 0.22, 0.22, 1.00 }, back = T{ 0.00, 0.00, 0.00, 0.65 },

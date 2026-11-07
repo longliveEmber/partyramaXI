@@ -541,11 +541,11 @@ M.EASE_LABELS = { smooth = 'Smooth (ease in and out)', smoother = 'Softer (gentl
     back = 'Ease in, overshoot', bounce = 'Ease in, bounce', spring = 'Ease in, spring' }
 
 -- Elements are drawn back to front by their layer number (z): lower = behind. Ties keep the order below.
-local KEYS = { 'bar', 'name', 'level', 'check', 'defev', 'fx', 'dist', 'weak', 'mob' }
+local KEYS = { 'bar', 'name', 'level', 'check', 'defev', 'fx', 'dist', 'weak', 'mob', 'ready' }
 M.LAYER_KEYS = KEYS
-M.LAYER_DEF = { bar = 1, name = 2, level = 3, check = 4, defev = 5, fx = 6, dist = 7, weak = 8, mob = 9 }
-M.LAYER_LABEL = { bar = 'Health bar', name = 'Name', level = 'Level', check = 'Check', defev = 'Evasion / Defense', fx = 'Effect icons', dist = 'Distance', weak = 'Weaknesses', mob = 'Monster info' }
-local ORD, ORZ = { 'bar', 'name', 'level', 'check', 'defev', 'fx', 'dist', 'weak', 'mob' }, { 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+M.LAYER_DEF = { bar = 1, name = 2, level = 3, check = 4, defev = 5, fx = 6, dist = 7, weak = 8, mob = 9, ready = 10 }
+M.LAYER_LABEL = { bar = 'Health bar', name = 'Name', level = 'Level', check = 'Check', defev = 'Evasion / Defense', fx = 'Effect icons', dist = 'Distance', weak = 'Weaknesses', mob = 'Monster info', ready = 'Readies bar' }
+local ORD, ORZ = { 'bar', 'name', 'level', 'check', 'defev', 'fx', 'dist', 'weak', 'mob', 'ready' }, { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
 local NKEYS = #KEYS
 
 -- Distance text, cached per tenth of a yalm and format (no string.format per frame).
@@ -619,6 +619,38 @@ function M.draw_hate(dl, cfg, x0, y0, w, rows, n, cur, alpha, push)
 end
 
 local LAY_TEXT = { 'name', 'level', 'check', 'defev', 'dist' }
+-- 1.0.9: the readies bar: the move's (or spell's) name over a thin bar that fills until it goes off. Its point (dx, dy)
+-- is the middle of the bar; the name sits just above it. r = { text, kind = 'tp' | 'cast', fail, frac, a }.
+local READY_GREY = { 0.62, 0.62, 0.66, 1 }
+-- its room on the docked card: from the top of the name to the bottom of the bar (centre, height)
+local function ready_span(el, y, push, base)
+    local p = sized(push, base, el)
+    local _, th = tsize('Eg')
+    if p then Fonts.pop() end
+    local h = tonumber(el.height) or 5
+    local cy = y + oy('ready', el)
+    local top, bot = cy - h / 2 - 2 - th, cy + h / 2 + 1
+    return (top + bot) / 2, bot - top
+end
+local function draw_ready(dl, el, x, y, d, push, base)
+    local r = d.ready
+    AL = (d.a_ready or 1) * (r.a or 1)
+    if AL <= 0.01 then return end
+    local cx, cy = x + ox('ready', el) + GX, y + oy('ready', el) + GY
+    local w, h = tonumber(el.width) or 110, tonumber(el.height) or 5
+    local col = (r.fail and READY_GREY) or (r.kind == 'cast' and el.cast_color) or el.color
+    local x0, y0, x1, y1 = cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
+    rect(dl, x0 - 1, y0 - 1, x1 + 1, y1 + 1, black(0.65), 2)
+    local f = math.max(0, math.min(1, tonumber(r.frac) or 0))
+    if f > 0 then rect(dl, x0, y0, x0 + w * f, y1, rgba(col, 1), 1) end
+    local p = sized(push, base, el)
+    local s = r.text or ''
+    local tw, th = tsize(s)
+    local tx0, ty0, tx1 = text_at(dl, s, cx, y0 - 2 - th / 2, 'center', rgba(col, 1), ST, tw, th)
+    if p then Fonts.pop() end
+    Draw.hl_rect('info', 'ready', math.min(x0, tx0), ty0, math.max(x1, tx1), y1)
+end
+
 function M.draw(dl, cfg, x, y, d, push)
     Fonts.update(cfg)
     GX, GY = d.gx or 0, d.gy or 0
@@ -652,12 +684,13 @@ function M.draw(dl, cfg, x, y, d, push)
         if L.bar then span(y + oy('bar', b), tonumber(b.height) or 9) end
         if L.weak and cfg.weak then span(y + oy('weak', cfg.weak), tonumber(cfg.weak.size) or 16) end
         if L.mob and cfg.mob then span(y + oy('mob', cfg.mob), tonumber(cfg.mob.size) or 16) end
+        if L.ready and cfg.ready then span(ready_span(cfg.ready, y, push, base)) end      -- 1.0.9
     end
 
     -- order by z (insertion sort over nine entries, no garbage)
     for i = 1, NKEYS do
         local k = KEYS[i]
-        local el = (k == 'bar' and b) or (k == 'name' and n) or (k == 'level' and lv) or (k == 'check' and ck) or (k == 'defev' and dv) or (k == 'dist' and ds) or (k == 'weak' and cfg.weak) or (k == 'mob' and cfg.mob) or cfg.fx
+        local el = (k == 'bar' and b) or (k == 'name' and n) or (k == 'level' and lv) or (k == 'check' and ck) or (k == 'defev' and dv) or (k == 'dist' and ds) or (k == 'weak' and cfg.weak) or (k == 'mob' and cfg.mob) or (k == 'ready' and cfg.ready) or cfg.fx
         local z = el and tonumber(el.z) or M.LAYER_DEF[k]
         local j = i - 1
         while j >= 1 and ORZ[j] > z do ORZ[j + 1], ORD[j + 1] = ORZ[j], ORD[j]; j = j - 1 end
@@ -755,6 +788,8 @@ function M.draw(dl, cfg, x, y, d, push)
         elseif k == 'mob' and d.mob_draw ~= nil then
             AL = 1
             d.mob_draw(dl, d)
+        elseif k == 'ready' and d.ready ~= nil and cfg.ready then
+            draw_ready(dl, cfg.ready, x, y, d, push, base)
         end
     end
     AL = 1

@@ -483,7 +483,7 @@ end
 
 
 -- Default offsets, for the per-element reset buttons.
-local INFO_POS = { name = { 0, -66 }, bar = { 0, -52 }, level = { -4, -38 }, check = { 18, -38 }, defev = { 0, -24 }, dist = { 56, -52 }, weak = { 0, -126 }, mob = { 0, -146 } }
+local INFO_POS = { name = { 0, -66 }, bar = { 0, -52 }, level = { -4, -38 }, check = { 18, -38 }, defev = { 0, -24 }, dist = { 56, -52 }, weak = { 0, -126 }, mob = { 0, -146 }, ready = { 0, 2 } }
 
 local function offsets(el, key)
     heading('Position')
@@ -877,6 +877,7 @@ local function info_general(I)
             part('Defense / evasion', 'defev', 'defev', 'Enemies: high / low defense and evasion from /check.')
             part('Weaknesses', 'weak', 'weak', 'Enemies: the weakness icons (their look is set in Target bar > Enemies > Weaknesses).')
             part('Monster info', 'mob', 'mob', 'Enemies: aggro, links, detection and the rest of the monster data (set in Target bar > Enemies > Monster info).')
+            part('Readies bar', 'ready', 'ready', 'Enemies: the TP move or spell it is readying, with a bar that fills until it goes off (its look is set in Target bar > Enemies > Readies).')
             checkbox('Effects##info_dock_fx', I, 'dock_fx', 'The effects on the docked target, drawn like the party list\'s status icons: the same countdown look, sort, pins (Show / Hide) and flash, set in Party List > Icons. Off: no effects on the docked card.')
             when(I.dock_fx ~= false, function ()
                 if imgui.Indent and not SEARCHING then imgui.Indent(18) end
@@ -1092,6 +1093,24 @@ local function defev_tab(I)
     end)
 end
 
+-- 1.0.9: the readies bar: what the enemy is readying or casting, with a bar that fills until it goes off.
+local function ready_tab(I)
+    local R = I.ready
+    sub_head('rd', 'Show the readies bar', R, 'show', 'When an enemy readies a TP move ("The Goblin readies Bomb Toss") or starts casting, its name shows with a bar that fills until the move goes off; it fades once it lands or is interrupted. The time comes from LandSandBoat\'s data for moves and the spell\'s cast time. The docked card has its own switch (General > Docked).', 'none')
+    when(R.show or I.dock_ready == true, function ()
+        if group('Readies bar##g_inf_ready', 'info', 'ready', true) then
+            checkbox('Spells too##info_rd_casts', R, 'casts', 'Also when the enemy starts casting a spell. Off: TP moves only.')
+            slider_int('Width##info_rd_w', R, 'width', 30, 400, '%d px')
+            slider_int('Bar height##info_rd_h', R, 'height', 2, 20, '%d px')
+            color('TP move color##info_rd_col', R, 'color')
+            when(R.casts ~= false, color, 'Spell color##info_rd_ccol', R, 'cast_color')
+            el_scale(R, 'ready')
+            offsets(R, 'ready')
+            info_layer('ready')
+        end
+    end)
+end
+
 -- Enemies / Players / NPCs: the kind's own Enabled and Test buttons on top.
 local function kind_tab(I, kind, title, help)
     local K = I.kinds[kind]
@@ -1106,6 +1125,7 @@ local function kind_tab(I, kind, title, help)
             { 'Evasion / Defense##inf_m4', function () defev_tab(I) end },
             { 'Weaknesses##inf_m5', function () M.weak_section(I.weak) end },
             { 'Monster info##inf_m6', function () M.mob_section(I.mob) end },
+            { 'Readies##inf_m7', function () ready_tab(I) end },
         })
     end)
 end
@@ -1537,6 +1557,10 @@ function M.tab_hideparty(s, w)
             checkbox(Win.LABELS[n] .. state .. '##win_' .. n, s.windows, n,
                 n == 'target' and 'Hides the game\'s target window and also its pointer arrows (the arrows over your target and sub-target), because the game draws them as part of this window. Use the Pointer tab to get custom arrows back.' or nil)
         end
+    end
+    -- 1.0.9
+    if group('This addon\'s windows##g_hide_ui', 'game', nil, true) then
+        checkbox('Hide them with the game\'s interface##hide_with_ui', s, 'hide_with_ui', 'When you hide the game\'s windows (its hide-windows key) or a cutscene plays, the party list, RecastXI and the docked target card hide too. The target bar over a target and the pointer have their own switch for this (Target bar > General, Pointer). /pxi info shows what the game\'s interface state reads.')
     end
 end
 

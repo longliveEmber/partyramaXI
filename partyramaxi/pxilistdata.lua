@@ -139,7 +139,7 @@ function M.zone_name(id)
     c[id] = v
     return v
 end
-local function cast_seconds(id)
+local function cast_seconds(id)  -- (1.0.9: also M.cast_seconds, for the readies bar)
     local ok, v = pcall(function ()
         local res = api and api.res()
         local sp = res and res:GetSpellById(id)
@@ -148,6 +148,7 @@ local function cast_seconds(id)
     if ok and v and v > 0 and v <= 120 then return v / 4 end     -- the table counts quarter seconds
     return 3
 end
+M.cast_seconds = cast_seconds
 
 ---------------------------------------------------------------------------
 -- Status effects (packet 0x0076)
